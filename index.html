@@ -18,10 +18,7 @@ canvas {
 input, button { margin:5px; font-size:16px; }
 #winnerMsg { font-size:20px; font-weight:bold; color:red; margin-top:10px; }
 #dataBox { background:#dde; display:inline-block; padding:8px 15px; border-radius:10px; margin-top:5px; }
-.joinSection { display:inline-block; margin:10px; padding:10px; border:1px solid #888; border-radius:10px; background:#fff;}
-.joinSection b { display:block; margin-bottom:5px;}
 .controls { margin-top:10px; border:1px solid #888; border-radius:10px; padding:10px; background:#fff; display:none; }
-.currentPlayer { font-weight:bold; color:green; }
 #resetBtn { display:none; margin-top:10px; font-size:16px; }
 #forceReset { margin-top:5px; font-size:14px; }
 </style>
@@ -30,30 +27,16 @@ input, button { margin:5px; font-size:16px; }
 
 <h2>🏀 Basketball Duel (Firebase Multiplayer)</h2>
 
-<div class="joinSection" id="join1">
-  <b>Player 1</b>
-  <input id="nameInput1" placeholder="Enter name">
-  <button id="joinBtn1">Join</button>
+<div id="joinSection">
+  Enter Name: <input id="nameInput" placeholder="Your name">
+  <button id="joinBtn">Join Game</button>
 </div>
 
-<div class="joinSection" id="join2">
-  <b>Player 2</b>
-  <input id="nameInput2" placeholder="Enter name">
-  <button id="joinBtn2">Join</button>
-</div>
-
-<div class="controls" id="controls1">
-  <p id="turnInfo1"></p>
-  Angle: <input type="number" id="angle1" value="25" min="5" max="80">
-  Speed: <input type="number" id="speed1" value="50" min="10" max="150">
-  <button id="throwBtn1">Throw!</button>
-</div>
-
-<div class="controls" id="controls2">
-  <p id="turnInfo2"></p>
-  Angle: <input type="number" id="angle2" value="25" min="5" max="80">
-  Speed: <input type="number" id="speed2" value="50" min="10" max="150">
-  <button id="throwBtn2">Throw!</button>
+<div class="controls" id="playerControls">
+  <p id="turnInfo"></p>
+  Angle: <input type="number" id="angle" value="25" min="5" max="80">
+  Speed: <input type="number" id="speed" value="50" min="10" max="150">
+  <button id="throwBtn">Throw!</button>
 </div>
 
 <p id="scoreInfo"></p>
@@ -86,22 +69,22 @@ const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
 
 // --- DOM ---
-const nameInput1=document.getElementById("nameInput1"), joinBtn1=document.getElementById("joinBtn1");
-const nameInput2=document.getElementById("nameInput2"), joinBtn2=document.getElementById("joinBtn2");
-const controls1=document.getElementById("controls1"), controls2=document.getElementById("controls2");
-const throwBtn1=document.getElementById("throwBtn1"), throwBtn2=document.getElementById("throwBtn2");
-const angle1=document.getElementById("angle1"), speed1=document.getElementById("speed1");
-const angle2=document.getElementById("angle2"), speed2=document.getElementById("speed2");
-const turnInfo1=document.getElementById("turnInfo1"), turnInfo2=document.getElementById("turnInfo2");
-const scoreInfo=document.getElementById("scoreInfo"), winnerMsg=document.getElementById("winnerMsg");
-const dataBox=document.getElementById("dataBox"), physicsData=document.getElementById("physicsData");
-const resetBtn=document.getElementById("resetBtn");
-const forceResetBtn=document.getElementById("forceReset");
-const canvas=document.getElementById("gameCanvas"), ctx=canvas.getContext("2d");
+const joinSection = document.getElementById("joinSection");
+const nameInput = document.getElementById("nameInput"), joinBtn = document.getElementById("joinBtn");
+const controls = document.getElementById("playerControls");
+const throwBtn = document.getElementById("throwBtn");
+const angle = document.getElementById("angle"), speed = document.getElementById("speed");
+const turnInfo = document.getElementById("turnInfo"), scoreInfo = document.getElementById("scoreInfo");
+const winnerMsg = document.getElementById("winnerMsg");
+const dataBox = document.getElementById("dataBox"), physicsData = document.getElementById("physicsData");
+const resetBtn = document.getElementById("resetBtn");
+const forceResetBtn = document.getElementById("forceReset");
+const canvas = document.getElementById("gameCanvas"), ctx = canvas.getContext("2d");
 
 // --- Physics ---
 const g=8.5, scale=8, groundY=250, targetRadius=20;
-let targetX=500, myName="", game={};
+let target = {x:500, y:200};
+let myName="", mySlot="", game={};
 
 // --- Draw base & target ---
 function drawBase(){
@@ -109,69 +92,73 @@ function drawBase(){
   ctx.fillStyle="#000";
   ctx.fillRect(0,groundY,canvas.width,2);
   ctx.beginPath();
-  ctx.arc(targetX,groundY-targetRadius,targetRadius,0,Math.PI*2);
+  ctx.arc(target.x, target.y, targetRadius, 0, Math.PI*2);
   ctx.strokeStyle="orange";
   ctx.lineWidth=4;
   ctx.stroke();
 }
 
-// --- Trajectory preview with physics info ---
-function drawTrajectory(angle,speed){
-  const a = angle*Math.PI/180;
+// --- Trajectory preview ---
+function drawTrajectory(a,s){
+  const rad = a*Math.PI/180;
   drawBase();
   ctx.beginPath();
   ctx.setLineDash([5,5]);
   ctx.strokeStyle="gray";
-  let first=true;
-  let maxY = 0, rangeX = 0;
+  let first=true, maxY=0, maxX=0;
   for(let t=0;t<5;t+=0.05){
-    const x = speed * Math.cos(a) * t;
-    const y = speed * Math.sin(a) * t - 0.5 * g * t * t;
+    const x = s * Math.cos(rad) * t;
+    const y = s * Math.sin(rad) * t - 0.5*g*t*t;
     if(y<0) break;
     const sx = 50 + x*scale;
     const sy = groundY - y*scale;
-    maxY = Math.max(maxY, y);
-    rangeX = x;
     if(first){ctx.moveTo(sx,sy); first=false;} else ctx.lineTo(sx,sy);
+    maxY = Math.max(maxY, y);
+    maxX = x;
   }
   ctx.stroke();
   ctx.setLineDash([]);
-
-  const tFlight = (2*speed*Math.sin(a))/g;
-  physicsData.innerHTML = `⏱️ Flight Time: ${tFlight.toFixed(2)} s<br>🏔️ Max Height: ${maxY.toFixed(2)} m<br>📏 Range: ${rangeX.toFixed(2)} m`;
-  dataBox.style.display = "block";
+  const tFlight = (2*s*Math.sin(rad))/g;
+  physicsData.innerHTML = `⏱️ Flight Time: ${tFlight.toFixed(2)} s<br>🏔️ Max Height: ${maxY.toFixed(2)} m<br>📏 Range: ${maxX.toFixed(2)} m`;
+  dataBox.style.display="block";
 }
 
-// --- Draw projectile ---
-function drawProjectile(angle,speed){
-  const a = angle*Math.PI/180;
-  let t = 0;
-  throwBtn1.disabled=true;
-  throwBtn2.disabled=true;
+// --- Projectile with live hit detection ---
+function drawProjectile(a,s){
+  const rad = a*Math.PI/180;
+  let t=0;
+  throwBtn.disabled = true;
+  let hitRegistered = false;
 
   function step(){
-    t+=0.05;
-    const x = speed * Math.cos(a) * t;
-    const y = speed * Math.sin(a) * t - 0.5 * g * t * t;
+    t += 0.05;
+    const x = s * Math.cos(rad) * t;
+    const y = s * Math.sin(rad) * t - 0.5*g*t*t;
     const sx = 50 + x*scale;
     const sy = groundY - y*scale;
 
     drawBase();
     ctx.beginPath();
     ctx.arc(sx, sy, 6, 0, Math.PI*2);
-    ctx.fillStyle="red";
+    ctx.fillStyle = "red";
     ctx.fill();
 
-    // Live physics update
-    const maxY = (speed*Math.sin(a)*t - 0.5*g*t*t);
-    physicsData.innerHTML = `⏱️ Time: ${t.toFixed(2)} s<br>🏔️ Height: ${maxY.toFixed(2)} m`;
+    // --- Check collision during flight ---
+    if(!hitRegistered && Math.hypot(sx - target.x, sy - target.y) < targetRadius){
+      hitRegistered = true;
+      ctx.fillStyle = "green";
+      ctx.fillText("🎯 HIT!", sx, sy-10);
+    }
+
+    physicsData.innerHTML = `⏱️ Time: ${t.toFixed(2)} s<br>🏔️ Height: ${(y>0?y:0).toFixed(2)} m`;
 
     if(sy<groundY && sx<canvas.width) requestAnimationFrame(step);
     else{
-      const hit = Math.abs(sx-targetX) < targetRadius*1.5;
-      ctx.fillStyle = hit?"green":"black";
-      ctx.fillText(hit?"🎯 HIT!":"MISS", sx, groundY-10);
-      updateGameAfterThrow(hit);
+      if(!hitRegistered){
+        ctx.fillStyle = "black";
+        ctx.fillText("MISS", sx, groundY-10);
+      }
+      updateGameAfterThrow(hitRegistered);
     }
   }
   step();
@@ -183,12 +170,14 @@ function updateGameAfterThrow(hit){
   get(gameRef).then(snap=>{
     const gData = snap.val()||{};
     gData.scores = gData.scores||{};
-    gData.scores[myName] = (gData.scores[myName]||0)+(hit?1:0);
+    gData.scores[myName] = (gData.scores[myName]||0) + (hit?1:0);
 
     if(gData.scores[myName]>=5) gData.winner=myName;
-    else {
-      gData.targetX = Math.floor(Math.random()*(500-300))+300;
-      gData.currentPlayer = gData.currentPlayer===gData.player1?gData.player2:gData.player1;
+    else{
+      target.x = Math.floor(Math.random()*(canvas.width-100))+50;
+      target.y = Math.floor(Math.random()*(groundY-50))+50;
+      gData.target = {x: target.x, y: target.y};
+      gData.currentPlayer = (gData.currentPlayer===gData.player1)?gData.player2:gData.player1;
     }
 
     set(gameRef,gData);
@@ -198,86 +187,73 @@ function updateGameAfterThrow(hit){
 // --- Update UI ---
 function updateUI(g){
   game=g;
-  targetX = g.targetX||500;
+  if(g.target) target = g.target;
   drawBase();
   const {player1,player2,currentPlayer,scores={},winner} = g;
-
-  if(!player1 || !player2) winnerMsg.textContent = "Waiting for both players...";
-  else winnerMsg.textContent = "";
-
   scoreInfo.textContent=`${player1||"?"}: ${scores[player1]||0} | ${player2||"?"}: ${scores[player2]||0}`;
+
+  joinSection.style.display = myName ? "none":"block";
 
   if(winner){
     winnerMsg.textContent=`🏆 ${winner} wins!`;
     resetBtn.style.display="inline-block";
-    throwBtn1.disabled=true;
-    throwBtn2.disabled=true;
+    throwBtn.disabled=true;
   } else resetBtn.style.display="none";
 
-  if(myName===player1) controls1.style.display="inline-block";
-  if(myName===player2) controls2.style.display="inline-block";
-
-  throwBtn1.disabled = (myName!==player1 || currentPlayer!==player1);
-  throwBtn2.disabled = (myName!==player2 || currentPlayer!==player2);
-
-  if(myName===currentPlayer){
-    if(myName===player1) drawTrajectory(+angle1.value,+speed1.value);
-    if(myName===player2) drawTrajectory(+angle2.value,+speed2.value);
+  if(myName && currentPlayer===myName){
+    controls.style.display="block";
+    turnInfo.textContent="🎮 Your turn!";
+    drawTrajectory(+angle.value,+speed.value);
+    throwBtn.disabled=false;
+  } else if(myName){
+    controls.style.display="block";
+    turnInfo.textContent="Waiting for opponent...";
+    throwBtn.disabled=true;
   }
 }
 
-// --- Join buttons ---
-joinBtn1.onclick = ()=>join("player1",nameInput1.value.trim());
-joinBtn2.onclick = ()=>join("player2",nameInput2.value.trim());
-
-function join(slot,name){
+// --- Join ---
+joinBtn.onclick = ()=>{
+  const name = nameInput.value.trim();
   if(!name) return alert("Enter name!");
   myName = name;
+
   const gameRef = ref(db,"game");
   get(gameRef).then(snap=>{
-    let gData = snap.val()||{player1:"",player2:"",scores:{},currentPlayer:"",targetX:500};
-    if(gData[slot] && gData[slot]!==myName) return alert("Slot already taken! Use Force Reset.");
-    gData[slot] = myName;
-    if(gData.player1 && gData.player2 && !gData.currentPlayer)
-      gData.currentPlayer = Math.random()<0.5?gData.player1:gData.player2;
-    gData.winner = null;
+    let gData = snap.val()||{player1:"",player2:"",scores:{},currentPlayer:"",target:{x:500,y:200}};
+    if(!gData.player1) gData.player1 = name;
+    else if(!gData.player2) gData.player2 = name;
+    else return alert("Game full!");
+
+    mySlot = (gData.player1===name)?"player1":"player2";
+    if(!gData.currentPlayer) gData.currentPlayer = gData.player1;
+    if(!gData.target) gData.target = {x:500, y:200};
     set(gameRef,gData).then(()=>updateUI(gData));
   });
-}
+};
 
-// --- Throw buttons ---
-throwBtn1.onclick = ()=>{ if(game.currentPlayer===myName) drawProjectile(+angle1.value,+speed1.value); };
-throwBtn2.onclick = ()=>{ if(game.currentPlayer===myName) drawProjectile(+angle2.value,+speed2.value); };
+// --- Throw ---
+throwBtn.onclick = ()=>{ if(game.currentPlayer===myName) drawProjectile(+angle.value,+speed.value); };
 
 // --- Reset ---
 resetBtn.onclick = ()=>{
-  set(ref(db,"game"),{player1:"",player2:"",currentPlayer:"",scores:{},winner:null,targetX:500});
+  set(ref(db,"game"),{player1:"",player2:"",scores:{},currentPlayer:"",winner:null,target:{x:500,y:200}});
   location.reload();
 };
 
-// --- Force Reset Slots ---
+// --- Force Reset ---
 forceResetBtn.onclick = ()=>{
-  set(ref(db,"game"),{player1:"",player2:"",currentPlayer:"",scores:{},winner:null,targetX:500});
+  set(ref(db,"game"),{player1:"",player2:"",scores:{},currentPlayer:"",winner:null,target:{x:500,y:200}});
   location.reload();
 };
 
-// --- Live sync ---
+// --- Live Firebase ---
 onValue(ref(db,"game"), snap=>updateUI(snap.val()||{}));
 
 // --- Live trajectory updates ---
-angle1.addEventListener("input", ()=>{ if(myName===game.currentPlayer && myName===game.player1) drawTrajectory(+angle1.value,+speed1.value); });
-speed1.addEventListener("input", ()=>{ if(myName===game.currentPlayer && myName===game.player1) drawTrajectory(+angle1.value,+speed1.value); });
-angle2.addEventListener("input", ()=>{ if(myName===game.currentPlayer && myName===game.player2) drawTrajectory(+angle2.value,+speed2.value); });
-speed2.addEventListener("input", ()=>{ if(myName===game.currentPlayer && myName===game.player2) drawTrajectory(+angle2.value,+speed2.value); });
+angle.addEventListener("input", ()=>{ if(game.currentPlayer===myName) drawTrajectory(+angle.value,+speed.value); });
+speed.addEventListener("input", ()=>{ if(game.currentPlayer===myName) drawTrajectory(+angle.value,+speed.value); });
 
-// --- Initialize DB if empty ---
-get(ref(db,"game")).then(snap=>{
-  if(!snap.exists()){
-    set(ref(db,"game"),{player1:"",player2:"",currentPlayer:"",scores:{},winner:null,targetX:500});
-  }
-});
-
-// --- Initial draw ---
 drawBase();
 </script>
 </body>
